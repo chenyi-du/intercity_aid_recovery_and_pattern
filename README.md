@@ -167,7 +167,7 @@ For example, in `2_p3_Fig2b_SIF6_temporal_effect/`, `2` refers to the second sec
 | :--- | :--- |
 | `p` | Paragraph number within the corresponding Results section |
 | `Fig` | Main figure |
-| `EDF` (also `ED` in one directory name) | Extended Data figure |
+| `EDF` | Extended Data figure |
 | `SIF` | Supplementary figure |
 | `SIT` | Supplementary table |
 | `SIN` | Supplementary note |
