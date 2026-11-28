@@ -1,0 +1,2 @@
+coefficient,standard_error,ci_low,ci_high,p_value,observations,unique_adm2,within_r2,adm2_fixed_effects,year_fixed_effects
+0.42875246212349,0.0166502698066519,0.396117275113557,0.461387649133422,1.01525008397496e-144,280226,31404,0.017835683139665,TRUE,TRUE

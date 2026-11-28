@@ -1,0 +1,66 @@
+---
+title: "NTL GDP elasticity"
+output: html_document
+---
+
+This script supports Results *Section 2. Intercity aid is associated with improved post-disaster recovery*.
+
+-   **Supplementary Table 4**. Relates annual nighttime light to GDP within cities.
+-   **Statistics**. Supports the fixed-effects NTL–GDP coefficient in **paragraph 3** of Section 2.
+
+# Setup
+
+```{r install-packages}
+source("../../shared_code/check_package_versions.R", local = TRUE)
+check_package_versions(c(arrow = "19.0.1.1", data.table = "1.17.8", fixest = "0.13.2", knitr = "1.51", rmarkdown = "2.30"))
+```
+
+```{r setup, include=FALSE}
+# Table settings
+library(data.table)
+knitr::opts_chunk$set(message = FALSE)
+```
+
+# 1. Data
+
+## Inputs
+
+```{r read-sample}
+data <- as.data.table(arrow::read_parquet("../../data/annual_sample.parquet"))
+x <- fread("elasticity.csv")
+```
+
+# 2. Estimation
+
+```{r sample-model}
+model <- fixest::feols(log1p_gdp ~ log1p_ntl | city_id + Year, data=data, cluster=~city_id)
+```
+
+# 3. Results
+
+```{css, echo=FALSE}
+table.three-line-table {
+  margin-left: auto;
+  margin-right: auto;
+  border-collapse: collapse;
+  border-top: 1.5px solid #000;
+  border-bottom: 1.5px solid #000;
+}
+table.three-line-table thead tr:last-child { border-bottom: 1px solid #000; }
+table.three-line-table th,
+table.three-line-table td { border: none; padding: 4px 12px; }
+table.three-line-table th:first-child,
+table.three-line-table td:first-child { text-align: left; }
+table.three-line-table th:not(:first-child),
+table.three-line-table td:not(:first-child) { text-align: center; }
+```
+
+```{r regression-table, results="asis"}
+# Regression table
+regression_table <- data.frame(Variable = c("log1p(nighttime light)", "Standard error",
+  "95% CI", "P value", "Observations", "ADM2 clusters", "ADM2 fixed effects", "Year fixed effects", "Within R-squared"),
+  Estimate = c(sprintf("%.4f%s", x$coefficient, if (x$p_value < .001) "***" else if (x$p_value < .01) "**" else if (x$p_value < .05) "*" else ""), sprintf("%.4f", x$standard_error),
+  sprintf("%.4f to %.4f", x$ci_low, x$ci_high), format(x$p_value, digits=3),
+  x$observations, x$unique_adm2, x$adm2_fixed_effects, x$year_fixed_effects, sprintf("%.4f", x$within_r2)))
+knitr::kable(regression_table, caption = 'Supplementary Table 4. Dependent variable: log1p(GDP)', table.attr = 'class="three-line-table"')
+```

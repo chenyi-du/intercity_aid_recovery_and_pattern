@@ -1,0 +1,11 @@
+Check,Finding,Direction
+Aid targeting,"Worse lagged recovery predicts more aid (δ =
+-0.00000218)",Possible underestimation
+"Potential reverse causality (Future Aid / Lead
+Test)","No significantly positive lead; φ 2 and
+φ 3 are significantly negative",Possible underestimation
+Measurement error,"All measures are positive; high-trust 8.067 vs full
+sample 7.601; binary aid 79.324",Consistent with underestimation
+Omitted variables,"Restricted no FE + full controls 4.276; full model
+7.601; Oster δ 15.2593",Robustness supported
+Dynamic panel bias,Full-sample 7.601; SPJ-corrected 7.904,Possible underestimation

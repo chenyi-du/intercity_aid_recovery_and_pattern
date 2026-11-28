@@ -1,0 +1,107 @@
+---
+title: "Country specific recovery"
+output: html_document
+---
+
+This script supports Results *Section 2. Intercity aid is associated with improved post-disaster recovery*.
+
+-   **Fig. 2c**. Relates country-specific recovery slopes to historical national aid.
+-   **Statistics**. Supports country variation in the recovery association in **paragraph 4** of Section 2.
+
+# Setup
+
+```{r install-packages}
+source("../../shared_code/check_package_versions.R", local = TRUE)
+source("../../shared_code/plot_fonts.R", local = TRUE)
+source("../../shared_code/save_plot.R", local = TRUE)
+check_package_versions(c(arrow = "19.0.1.1", data.table = "1.17.8", ggplot2 = "4.0.2", knitr = "1.51", lme4 = "1.1-37", ragg = "1.5.0", rmarkdown = "2.30", systemfonts = "1.3.1"))
+```
+
+```{r setup, include=FALSE}
+# Font and graphics
+library(data.table)
+library(ggplot2)
+knitr::opts_chunk$set(message = FALSE, fig.retina = 1, dev = 'ragg_png')
+plot_family <- manuscript_font()
+
+```
+
+# 1. Data
+
+## Inputs
+
+```{r read-sample}
+panel <- as.data.table(arrow::read_parquet("../../data/country_profile_lag_sample.parquet"))
+panel[, ry_12 := pmin(ry_12, 500)]
+```
+
+# 2. Estimation
+
+
+```{r random-slopes, eval=FALSE}
+library(lme4)
+fit <- lmer(ry_12 ~ outcome_l1 + aid_l1 + sv + cmpd + l_gdpT + l_pop + l_n + l_i +
+    cpi + ge + factor(calendar_month) + factor(disaster_type) +
+    (1 | city_id) + (0 + aid_l1 | country_id), data=panel, REML=TRUE,
+    control=lmerControl(optimizer="bobyqa", optCtrl=list(maxfun=2e5)))
+sample_slopes <- fixef(fit)["aid_l1"] + ranef(fit)$country_id$aid_l1
+```
+
+# 3. Results
+
+```{r load-data}
+# Country slopes
+plot_df <- fread("country_slopes.csv")
+```
+
+```{r fig2c}
+# historical aid association
+lm_fit <- lm(log10(country_effect) ~ log10(historical_aid), data = plot_df)
+lm_sum <- summary(lm_fit)
+slope_est <- unname(coef(lm_fit)[2])
+slope_p <- lm_sum$coefficients[2, "Pr(>|t|)"]
+sig <- if (slope_p < 0.001) "***" else if (slope_p < 0.01) "**" else if (slope_p < 0.05) "*" else if (slope_p < 0.1) "†" else ""
+p_text <- if (slope_p < 0.001) "p < 0.001" else paste0("p = ", sprintf("%.3f", slope_p))
+annotation_text <- paste0("b = ", sprintf("%.3f", slope_est), sig, "\n", p_text, "\n",
+  "R\u00B2 = ", sprintf("%.2f", lm_sum$r.squared))
+
+# Income groups
+income_cols <- c("High income" = "#2563EB",
+"Upper middle income" = "#60A5FA",
+"Lower middle income" = "#F97316",
+"Low income" = "#FACC15"
+)
+
+plot_df[, income_group := factor(income_group, levels = names(income_cols))]
+
+p <- ggplot(plot_df, aes(historical_aid, country_effect, colour = income_group)) +
+  geom_smooth(aes(group = 1), method = "lm", formula = y ~ x, se = TRUE,
+    linewidth = 0.6 / 2.845, colour = "black", fill = "black", alpha = 0.15,
+    linetype =  "solid", show.legend = FALSE
+  ) +
+  geom_point(shape = 16, size = 2, alpha = 1, show.legend = TRUE) +
+  annotate("text", x = Inf, y = Inf, label = annotation_text, hjust = 1.08, vjust = 1.25,
+    family = plot_family, size = 6 / .pt, colour = "black"
+  ) +
+  scale_x_continuous(trans = "log10", breaks = 1e6 * c(.1, 1, 10, 100, 1000, 10000),
+    labels = c("0.1", "1", "10", "100", "1,000", "10,000")
+  ) +
+  scale_y_continuous(trans = "log10") +
+  scale_colour_manual(values = income_cols, drop = FALSE, name = NULL,
+    labels = c("High-income countries", "Upper-middle-income countries",
+               "Lower-middle-income countries", "Low-income countries")) +
+  labs(x = "Historical national government aid per disaster\n(US$, millions)", y = "Country-specific effect of aid\n(percentage point)"
+  ) +
+  theme_classic(base_size = 6) +
+  theme(text = element_text(family = plot_family, size = 6, colour = "black"),
+    axis.title = element_text(size = 6, colour = "black"),
+    axis.text = element_text(size = 6, colour = "black"),
+    axis.line = element_line(colour = "black", linewidth = 0.1 ),
+    axis.ticks = element_line(colour = "black", linewidth = 0.1 ),
+    legend.text = element_text(size = 6, colour = "black"), legend.key = element_blank(),
+    panel.grid = element_blank(), panel.border = element_blank(), plot.margin = margin(3, 3, 3, 3))
+
+p
+
+save_plot(p, "Fig2c", 89, 45)
+```

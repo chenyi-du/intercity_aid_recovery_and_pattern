@@ -1,0 +1,15 @@
+Term,Baseline,Lead 1,Lead 2,Lead 3,Joint leads
+"A(i,t-1)",7.601***,7.709***,8.122***,7.603***,7.834***
+,(1.021),(1.060),(1.026),(1.024),(1.060)
+"A(i,t+1)",,-0.475,,,1.412
+,,(1.696),,,(1.815)
+"A(i,t+2)",,,-7.384***,,-6.831***
+,,,(1.415),,(1.542)
+"A(i,t+3)",,,,-6.141***,-4.682*
+,,,,(1.861),(1.912)
+ADM2 fixed effects,Yes,Yes,Yes,Yes,Yes
+Country x year-month fixed effects,Yes,Yes,Yes,Yes,Yes
+Country fixed effects,Yes,Yes,Yes,Yes,Yes
+Disaster-type fixed effects,Yes,Yes,Yes,Yes,Yes
+Full controls,Yes,Yes,Yes,Yes,Yes
+Observations,"2,892,696","2,866,758","2,840,643","2,814,122","2,814,122"

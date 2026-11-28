@@ -1,0 +1,243 @@
+---
+title: "Aid reallocation and cumulative recovery"
+output: html_document
+---
+
+This script supports Results *Section 4. Shifting aid participation behaviour can yield additional recovery benefits*.
+
+-   **Fig. 5b and Supplementary Fig. 17**. Show system-wide and profile-specific recovery under aid reallocation.
+-   **Statistics**. Supports the observed share, peak share and recovery gain in **paragraph 6** of Section 4.
+
+## Setup
+
+```{r install-packages}
+source("../../shared_code/check_package_versions.R", local = TRUE)
+source("../../shared_code/plot_fonts.R", local = TRUE)
+check_package_versions(c(arrow = "19.0.1.1", data.table = "1.17.8", ggplot2 = "4.0.2", knitr = "1.51", patchwork = "1.3.0", ragg = "1.5.0", rmarkdown = "2.30", scales = "1.4.0", systemfonts = "1.3.1"))
+```
+
+## Read the scenario inputs
+
+```{r allocation-inputs, message=FALSE}
+library(data.table)
+library(ggplot2)
+library(patchwork)
+knitr::opts_chunk$set(message = FALSE, fig.width = 89/25.4, fig.height = 80/25.4,
+                      dpi = 600, dev = "ragg_png")
+font <- manuscript_font()
+profile_key <- fread("../../data/profile_mapping.csv")
+colours <- setNames(profile_key$colour, profile_key$profile)
+sample_path <- "../../data/allocation_sample.parquet"
+city <- as.data.table(arrow::read_parquet(sample_path))
+result_peak <- fread("system_peak.csv")
+observed_share <- result_peak$current_share
+
+```
+
+## Recovery curves in the anonymized sample
+
+```{r sample-curves}
+sample_curve <- function(rows, seed, replicates = 2000L) {
+  point <- rows[, .(estimate = sum(weighted_sum) / sum(weight_sum)), by = share]
+  stable <- rows[stable_weight > 0,
+                 .(numerator = sum(stable_sum), denominator = sum(stable_weight)),
+                 by = .(city_id, share)]
+  ids <- sort(unique(stable$city_id))
+  grid <- sort(unique(rows$share))
+  n <- length(ids)
+  totals <- weights <- matrix(0, nrow = n, ncol = length(grid))
+  index <- cbind(match(stable$city_id, ids), match(stable$share, grid))
+  totals[index] <- stable$numerator
+  weights[index] <- stable$denominator
+  stable_mean <- colSums(totals) / colSums(weights)
+  set.seed(seed)
+  counts <- t(replicate(replicates, tabulate(sample.int(n, n, replace = TRUE), nbins = n)))
+  draws <- (counts %*% totals) / (counts %*% weights)
+  bounds <- apply(draws, 2L, quantile, probs = c(.025, .975), na.rm = TRUE, names = FALSE)
+  result <- point[match(grid, share)]
+  result[, ci_lower := estimate + bounds[1, ] - stable_mean]
+  result[, ci_upper := estimate + bounds[2, ] - stable_mean]
+  result[]
+}
+sample_system <- sample_curve(city, seed = 303L)
+bootstrap_order <- c("Pure Altruists", "Dependent Receivers",
+                     "Occasional Participants", "Reciprocal Cooperators")
+sample_profiles <- rbindlist(lapply(seq_along(bootstrap_order), function(i) {
+  name <- bootstrap_order[i]
+  curve <- sample_curve(city[profile == name], seed = 303L + 100L * i)
+  curve[, profile := name]
+  curve
+}))
+```
+
+## Peak and intersections
+
+```{r intersections}
+crossings <- function(share, value, level) {
+  keep <- is.finite(share) & is.finite(value)
+  x <- share[keep]
+  y <- value[keep] - level
+  ord <- order(x)
+  x <- x[ord]
+  y <- y[ord]
+  i <- which(head(y, -1) * tail(y, -1) < 0)
+  between <- x[i] - y[i] * (x[i + 1L] - x[i]) / (y[i + 1L] - y[i])
+  sort(unique(c(x[y == 0], between)))
+}
+peak_summary <- function(curve) {
+  peak <- curve[which.max(estimate)]
+  zeros <- crossings(curve$share, curve$estimate, 0)
+  after <- zeros[zeros > peak$share + 1e-12]
+  span <- crossings(curve$share, curve$ci_upper, peak$estimate)
+  data.table(maximum = peak$estimate, maximum_share = peak$share,
+             ci_lower = peak$ci_lower, ci_upper = peak$ci_upper,
+             descending_zero_crossing_share = if (length(after)) min(after) else NA_real_,
+             horizontal_share_lower = if (length(span)) min(span) else NA_real_,
+             horizontal_share_upper = if (length(span)) max(span) else NA_real_)
+}
+sample_peak <- peak_summary(sample_system)
+
+```
+
+## System results
+
+### Peak allocation
+
+```{r full-sample}
+system <- fread("system_curve.csv")
+by_profile <- fread("profile_curve.csv")
+peak <- peak_summary(system)
+
+results <- data.table(
+  measure = c("Observed aid share", "Maximum system gain", "Lower gain bound", "Upper gain bound",
+              "Peak aid share", "Increase relative to observed share", "Lower peak–CI intersection",
+              "Upper peak–CI intersection", "Descending zero crossing"),
+  percent = c(100 * observed_share, peak$maximum, peak$ci_lower, peak$ci_upper,
+              100 * peak$maximum_share, 100 * (peak$maximum_share / observed_share - 1),
+              100 * peak$horizontal_share_lower, 100 * peak$horizontal_share_upper,
+              100 * peak$descending_zero_crossing_share))
+knitr::kable(results, digits = 3)
+```
+
+### Fixed-budget check for the scenario formula
+
+Let the observed total aid budget equal one. At target share $s$, aid to dependent receivers scales by $s/s_0$ and aid to all other recipients scales by $(1-s)/(1-s_0)$, where $s_0$ is the observed share. We check the implied total and receiver share at every scenario used by the recovery curves. The curve inputs contain recovery contributions and shares; verifying realized aid expenditures would require aid amounts.
+
+```{r budget-conservation, error=FALSE}
+tol <- 1e-10
+if (length(observed_share) != 1L || !is.finite(observed_share) ||
+    observed_share <= 0 || observed_share >= 1)
+  stop("The observed receiver share must be strictly between zero and one.")
+
+# CSV and Parquet may store the same scenario at slightly different precision.
+scenarios <- system$share
+share_key <- function(x) sort(unique(round(x, 12)))
+shares <- c(scenarios, by_profile$share, unique(city$share))
+if (!length(scenarios) || any(!is.finite(shares)) || any(shares < 0 | shares > 1))
+  stop("Scenario shares must be finite and between zero and one.")
+grid <- share_key(scenarios)
+if (!all(share_key(city$share) %in% grid) ||
+    !all(by_profile[, .(matches = identical(share_key(share), grid)), by = profile]$matches))
+  stop("The recovery curves cover different scenario shares.")
+
+budget_check <- data.table(share = sort(unique(scenarios)))
+budget_check[, dr_scale := share / observed_share]
+budget_check[, other_scale := (1 - share) / (1 - observed_share)]
+budget_check[, dr_aid := observed_share * dr_scale]
+budget_check[, other_aid := (1 - observed_share) * other_scale]
+budget_check[, total := dr_aid + other_aid]
+budget_check[, budget_error := abs(total - 1)]
+budget_check[, share_error := abs(dr_aid / total - share)]
+failed <- budget_check[!is.finite(budget_error) | !is.finite(share_error) |
+                       budget_error > tol | share_error > tol]
+if (nrow(failed))
+  stop("Fixed-budget formula failed at target share(s): ",
+       paste(signif(failed$share, 8), collapse = ", "))
+
+knitr::kable(data.table(
+  Scenarios = nrow(budget_check),
+  `Max. difference from fixed budget (normalized to 1)` = sprintf("%.2e", max(budget_check$budget_error)),
+  `Max. difference from target share` = sprintf("%.2e", max(budget_check$share_error))))
+```
+
+The total aid budget stayed the same in all `r nrow(budget_check)` reallocation scenarios (maximum relative deviation of 2.22 × 10⁻¹⁶).
+
+### System benefits change
+
+```{r plot-settings}
+domain <- c(100 * observed_share, 100)
+breaks <- c(domain[1], seq(50, 100, 10))
+relative_breaks <- c(domain[1], 60, 70, 80, 90, 100)
+peak_x <- 100 * peak$maximum_share
+zero_x <- 100 * peak$descending_zero_crossing_share
+peak_text <- sprintf("Maximum gain\n%.1f%% share\n(%+.1f%%)", peak_x,
+                     100 * (peak$maximum_share / observed_share - 1))
+relative_axis <- function(right) {
+  z <- data.table(x = relative_breaks,
+                  label = c("0", sprintf("%+.1f", 100 * (relative_breaks[-1] / domain[1] - 1))))
+  ggplot(z, aes(x, 0)) +
+    annotate("segment", x = domain[1], xend = 100, y = 0, yend = 0, linewidth = .32) +
+    geom_segment(aes(xend = x, yend = -.11), linewidth = .32) +
+    geom_text(aes(y = -.28, label = label), size = 6/.pt) +
+    annotate("text", x = mean(domain), y = -.68,
+             label = "Relative increase in aid to dependent receivers (%)", size = 6/.pt) +
+    scale_x_continuous(limits = c(domain[1], right), expand = c(0, 0)) +
+    coord_cartesian(ylim = c(-.82, .05), clip = "off") +
+    theme_void(base_family = font) + theme(plot.margin = margin(0, 26, 6, 6))
+}
+axis_labels <- function(x) ifelse(abs(x - domain[1]) < .01, sprintf("%.1f", x), sprintf("%.0f", x))
+asinh10 <- scales::trans_new("asinh10", function(x) asinh(x/10), function(x) 10*sinh(x))
+base_theme <- theme_classic(base_family = font, base_size = 6) +
+  theme(legend.position = "none", plot.title = element_text(face = "bold"),
+        plot.margin = margin(6, 26, 6, 6))
+x_title <- "Share of total aid received by dependent receivers (%)"
+y_title <- "Average relative recovery change (%)"
+visible_sys <- system[share >= observed_share - 1e-12]
+visible_profiles <- by_profile[share >= observed_share - 1e-12]
+```
+
+```{r system-figure}
+p1 <- ggplot(visible_sys, aes(share * 100, estimate)) +
+  geom_ribbon(aes(ymin = ci_lower, ymax = ci_upper), fill = "#3C5488", alpha = .3) +
+  geom_hline(yintercept = 0, colour = "grey55", linewidth = .35) +
+  geom_vline(xintercept = zero_x, colour = "grey50", linetype = 2, linewidth = .35) +
+  geom_vline(xintercept = peak_x, colour = "#CC4C4C", linetype = 2, linewidth = .4) +
+  geom_hline(yintercept = peak$maximum, colour = "#CC4C4C", linetype = 2, linewidth = .4) +
+  geom_line(colour = "#3C5488", linewidth = .85) +
+  annotate("point", x = peak_x, y = peak$maximum, colour = "#CC4C4C", size = 1.9) +
+  annotate("text", x = peak_x + 1.2, y = -5, label = peak_text, hjust = 0, size = 6/.pt) +
+  scale_x_continuous(limits = domain, breaks = breaks, labels = axis_labels, expand = c(0, 0)) +
+  scale_y_continuous(trans = asinh10, breaks = c(-100,-50,-20,-10,-5,-2,0,2,5,10),
+                     limits = c(min(visible_sys$ci_lower), max(10,visible_sys$ci_upper))) +
+  labs(title = "Recovery changes", x = x_title, y = y_title) + base_theme
+figure <- (p1 / relative_axis(100)) + plot_layout(heights = c(1, .16))
+ggsave("Fig5b.png", figure, width=89, height=80, units="mm", dpi=600, device=ragg::agg_png, bg="white")
+figure
+```
+
+## Profile results
+
+```{r profile-figure}
+ends <- by_profile[, .SD[which.max(share)], by = profile]
+setorder(ends, estimate)
+positions <- asinh(ends$estimate / 2)
+for (i in seq_along(positions)[-1L]) positions[i] <- max(positions[i], positions[i-1L] + .27)
+ends[, label_y := 2 * sinh(positions)]
+p2 <- ggplot(visible_profiles, aes(share * 100, estimate, colour = profile, fill = profile)) +
+  geom_ribbon(aes(ymin = ci_lower, ymax = ci_upper), alpha = .24, colour = NA) +
+  geom_hline(yintercept = 0, colour = "grey55", linewidth = .35) +
+  geom_vline(xintercept = c(peak_x, zero_x), colour = "grey50", linetype = 2, linewidth = .35) +
+  geom_line(linewidth = .82) +
+  geom_text(data = ends, aes(x = 101.2, y = label_y, label = profile),
+            hjust = 0, size = 6/.pt) +
+  annotate("text", x = peak_x + 1.2, y = 10, label = peak_text, hjust = 0, size = 6/.pt) +
+  scale_colour_manual(values = colours) + scale_fill_manual(values = colours) +
+  scale_x_continuous(limits = c(domain[1], 124), breaks = breaks, labels = axis_labels,
+                     expand = c(0, 0)) +
+  scale_y_continuous(trans = asinh10, breaks = c(-100,-50,-20,-10,-5,0,5,10,20,50,100)) +
+  coord_cartesian(clip = "off") +
+  labs(title = "Recovery change by profile", x = x_title, y = y_title) + base_theme
+figure <- (p2 / relative_axis(124)) + plot_layout(heights = c(1, .16))
+ggsave("SIF17.png", figure, width=89, height=80, units="mm", dpi=600, device=ragg::agg_png, bg="white")
+figure
+```

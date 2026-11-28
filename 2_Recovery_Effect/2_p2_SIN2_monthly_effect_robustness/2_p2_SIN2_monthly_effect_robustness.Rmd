@@ -1,0 +1,467 @@
+---
+title: "Recovery robustness checks"
+output: html_document
+---
+
+This script supports Results *Section 2. Intercity aid is associated with improved post-disaster recovery*.
+
+-   **Supplementary Note 2**. Tests aid targeting, leads, measurement, controls and dynamic-panel bias.
+-   **Statistics**. Supports robustness of the baseline in **paragraph 2** of Section 2.
+
+# Setup
+
+```{r install-packages}
+source("../../shared_code/check_package_versions.R", local = TRUE)
+source("../../shared_code/significance_stars.R", local = TRUE)
+check_package_versions(c(arrow = "19.0.1.1", data.table = "1.17.8", fixest = "0.13.2", knitr = "1.51", rmarkdown = "2.30"))
+```
+
+```{r setup, include=FALSE}
+# Table settings
+if (.Platform$OS.type == "windows" && !l10n_info()[["UTF-8"]])
+  invisible(Sys.setlocale("LC_CTYPE", ".UTF-8"))
+library(data.table)
+knitr::opts_chunk$set(message = FALSE)
+```
+
+# 0. Baseline TWFE estimate
+
+## Results
+
+```{r baseline}
+table_ids <- LETTERS[1:7]
+tables <- setNames(lapply(table_ids, function(id) {
+  fread(sprintf("Table_%s.csv", id), colClasses = "character", na.strings = NULL,
+        encoding = "UTF-8")
+}), table_ids)
+diagnostics <- tables[["G"]]
+main <- as.data.table(arrow::read_parquet("../2_p2_Fig2a_SIF4-5_monthly_effect/recovery_main_results.parquet"))
+baseline <- main[metric == "ry_12" & model == "TWFE"]
+knitr::kable(baseline[, .(estimate, std_error, conf_low, conf_high, p_value)], digits=3)
+```
+
+The TWFE estimate of **`r sprintf('%.3f', baseline$estimate)`** is the benchmark for Tables A–G. Standard errors are clustered by city.
+
+# Diagnostic models
+
+## Model specification
+
+```{r sample-and-design, eval=FALSE}
+library(fixest)
+panel <- as.data.table(arrow::read_parquet("../../data/monthly_sample.parquet"))
+y_var <- "ry_12"
+aid_var <- "aid"
+xvars <- c("sv", "cmpd", "l_gdpT", "l_pop",
+           "l_n", "l_i", "cpi", "ge")
+core_controls <- c("sv", "cmpd", "l_n")
+main_fe <- c("city_id", "country_month_fe", "country_id", "disaster_type")
+
+
+table_note <- paste0(
+  "Note: Where reported, `.` p < 0.10; `*` p < 0.05; `**` p < 0.01; ",
+  "`***` p < 0.001. Parentheses contain standard errors clustered by ADM2."
+)
+coef_text <- function(model, term) {
+  if (!term %chin% names(coef(model))) return("")
+  sprintf("%.3f%s", unname(coef(model)[term]), stars(unname(pvalue(model)[term])))
+}
+se_text <- function(model, term) {
+  if (!term %chin% names(coef(model))) return("")
+  sprintf("(%.3f)", unname(se(model)[term]))
+}
+n_text <- function(x) format(round(x), big.mark=",", scientific=FALSE)
+get_fit <- function(model, type) as.numeric(fitstat(model, type)[[1]])
+
+strict_shift <- function(DT, source, target, n=1L, type=c("lag", "lead")) {
+  type <- match.arg(type)
+  time_name <- paste0(".__time_", target)
+  DT[, (target) := shift(get(source), n=n, type=type), by=city_id]
+  DT[, (time_name) := shift(time_id, n=n, type=type), by=city_id]
+  expected <- if (type == "lag") n else -n
+  DT[is.na(get(time_name)) | time_id-get(time_name) != expected,
+     (target) := NA_real_]
+  DT[, (time_name) := NULL]
+  invisible(DT)
+}
+
+make_formula <- function(outcome, rhs, fe=main_fe) {
+  as.formula(paste(outcome, "~", paste(rhs, collapse=" + "), "|",
+                   paste(fe, collapse=" + ")))
+}
+fit_model <- function(formula, data=panel) {
+  feols(formula, data=data, cluster=~city_id, mem.clean=TRUE)
+}
+
+regression_table <- function(models, terms, labels, include_controls=TRUE,
+                             digits=3L) {
+  coef_formatter <- function(model, term) {
+    if (!term %chin% names(coef(model))) return("")
+    sprintf(paste0("%.", digits, "f%s"), unname(coef(model)[term]),
+            stars(unname(pvalue(model)[term])))
+  }
+  se_formatter <- function(model, term) {
+    if (!term %chin% names(coef(model))) return("")
+    sprintf(paste0("(%.", digits, "f)"), unname(se(model)[term]))
+  }
+  rows <- list()
+  for (j in seq_along(terms)) {
+    term_name <- terms[j]
+    rows[[length(rows)+1L]] <- as.data.table(c(
+      list(Term=labels[j]),
+      lapply(models, coef_formatter, term=term_name)))
+    rows[[length(rows)+1L]] <- as.data.table(c(
+      list(Term=""),
+      lapply(models, se_formatter, term=term_name)))
+  }
+  fe_rows <- c("ADM2 fixed effects", "Country x year-month fixed effects",
+               "Country fixed effects", "Disaster-type fixed effects")
+  for (label in fe_rows) {
+    rows[[length(rows)+1L]] <- as.data.table(c(
+      list(Term=label), setNames(as.list(rep("Yes", length(models))), names(models))))
+  }
+  if (include_controls) {
+    rows[[length(rows)+1L]] <- as.data.table(c(
+      list(Term="Full controls"), setNames(as.list(rep("Yes", length(models))), names(models))))
+  }
+  rows[[length(rows)+1L]] <- as.data.table(c(
+    list(Term="Observations"),
+    setNames(lapply(models, function(m) n_text(nobs(m))), names(models))))
+  rbindlist(rows, fill=TRUE)
+}
+```
+
+## Monthly lags
+
+```{r monthly-lags, eval=FALSE}
+setorderv(panel, c("city_id", "time_id"))
+
+strict_shift(panel, y_var, "outcome_l1", 1L, "lag")
+strict_shift(panel, y_var, "outcome_l2", 2L, "lag")
+strict_shift(panel, aid_var, "aid_l1", 1L, "lag")
+strict_shift(panel, aid_var, "aid_lead1", 1L, "lead")
+strict_shift(panel, aid_var, "aid_lead2", 2L, "lead")
+strict_shift(panel, aid_var, "aid_lead3", 3L, "lead")
+panel[, recovery_change_lag1 := outcome_l1-outcome_l2]
+
+base_rhs <- c("outcome_l1", "aid_l1", xvars)
+```
+
+# Table A. Aid targeting
+
+## Estimation
+
+Current aid is regressed on the lagged recovery level and the change between the two preceding months, separately and jointly. A negative level coefficient indicates compensatory targeting. If aid improves recovery, allocating more of it to cities recovering slowly can attenuate the estimated association. A positive coefficient would point to selection in the opposite direction.
+
+```{r estimate-a, eval=FALSE}
+target_needed <- unique(c(
+  aid_var, "outcome_l1", "recovery_change_lag1", xvars, main_fe))
+target_data <- panel[complete.cases(panel[, ..target_needed])]
+
+m_target_level <- fit_model(
+  make_formula(aid_var, c("outcome_l1", xvars)), target_data)
+m_target_change <- fit_model(
+  make_formula(aid_var, c("recovery_change_lag1", xvars)), target_data)
+m_target_joint <- fit_model(
+  make_formula(aid_var, c("outcome_l1", "recovery_change_lag1", xvars)),
+  target_data)
+
+target_models <- list(
+  `R(i,t-1) only`=m_target_level,
+  `&Delta;R(i,t-1) only`=m_target_change,
+  `R(i,t-1) + &Delta;R(i,t-1)`=m_target_joint
+)
+target_table <- regression_table(
+  target_models,
+  terms=c("outcome_l1", "recovery_change_lag1"),
+  labels=c("R(i,t-1): recovery level", "&Delta;R(i,t-1): recovery change"),
+  digits=8L
+)
+```
+
+## Results
+
+```{r table-a}
+knitr::kable(tables[["A"]], caption="Table A. Aid targeting")
+```
+
+-   When estimated separately, the coefficient on the previous recovery level is -0.00000193 (p = 0.0540), which is marginally significant at the 10% level. The coefficient on the previous change in recovery is 0.00000153 (p = 0.1267).
+
+-   In the joint model, the corresponding coefficients are -0.00000218 for the recovery level and 0.00000266 for the change in recovery.
+
+The **negative** and **marginally significant coefficient** on the previous recovery level indicates that areas with poorer recovery tended to receive more aid. This finding supports compensatory targeting. Such negative selection would generally attenuate a positive aid coefficient, suggesting that the main model may **underestimate** the effect of aid.
+
+For the change in recovery, the sign is positive and the separate regression is imprecise. The strongest evidence for compensatory targeting comes from the lagged level. The regressions describe how aid was allocated and do not by themselves identify a causal aid effect.
+
+# Table B. Future-aid leads
+
+## Estimation
+
+The lead tests add aid one, two and three months ahead, individually and jointly. A positive lead could indicate that places already recovering faster subsequently attract aid. A negative lead could reflect compensatory allocation. Anticipation, persistent disaster conditions and unobserved shocks can also generate a lead association.
+
+```{r estimate-b, eval=FALSE}
+m_base <- fit_model(make_formula(y_var, base_rhs))
+m_lead1 <- fit_model(make_formula(y_var, c(base_rhs, "aid_lead1")))
+m_lead2 <- fit_model(make_formula(y_var, c(base_rhs, "aid_lead2")))
+m_lead3 <- fit_model(make_formula(y_var, c(base_rhs, "aid_lead3")))
+m_joint <- fit_model(make_formula(
+  y_var, c(base_rhs, "aid_lead1", "aid_lead2", "aid_lead3")))
+
+lead_models <- list(
+  Baseline=m_base,
+  `Lead 1`=m_lead1,
+  `Lead 2`=m_lead2,
+  `Lead 3`=m_lead3,
+  `Joint leads`=m_joint
+)
+
+lead_table <- regression_table(
+  lead_models,
+  terms=c("aid_l1", "aid_lead1", "aid_lead2", "aid_lead3"),
+  labels=c("A(i,t-1)", "A(i,t+1)", "A(i,t+2)", "A(i,t+3)")
+)
+```
+
+## Results
+
+```{r table-b}
+knitr::kable(tables[["B"]], caption="Table B. Future-aid leads")
+```
+
+-   When each lead is added separately, the coefficient for Aid at $t+1$ is -0.475 and is not statistically significant. The coefficients for Aid at $t+2$ and $t+3$ are -7.384 and -6.141, respectively, and both are statistically significant.
+
+-   The joint specification contains no significantly positive future-aid coefficient. The coefficients for Aid at $t+2$ and $t+3$ remain negative.
+
+The results therefore provide **no evidence of a positive lead pattern** that would mechanically inflate the estimated aid effect.
+
+The significant negative coefficients are consistent with compensatory allocation, whereby places recovering more slowly subsequently receive more aid. This pattern points towards **possible underestimation**.
+
+In the joint model the one-month lead is 1.412 (SE 1.815), while the two- and three-month leads are −6.831 (SE 1.542) and −4.682 (SE 1.912). The sign pattern persists after accounting for the other leads. It is compatible with targeting and with persistent shocks to recovery.
+
+# Table C. Aid measurement
+
+## Estimation
+
+The comparisons use continuous aid, continuous aid restricted to high-confidence events (reported in more than two news records), and an indicator for any aid. Under classical additive measurement error, the slope on recorded aid is attenuated by the reliability ratio $\operatorname{Var}(A^*)/[\operatorname{Var}(A^*)+\operatorname{Var}(e)]$, where $A^*$ is true aid and $e$ is measurement error.
+
+```{r estimate-c, eval=FALSE}
+strict_shift(panel, "aid_any", "aid_any_l1", 1L, "lag")
+
+m_measure_main <- m_base
+m_measure_high <- fit_model(make_formula(y_var, base_rhs),
+                            panel[high_trust_event == TRUE])
+m_measure_binary <- fit_model(make_formula(
+  y_var, c("outcome_l1", "aid_any_l1", xvars)))
+
+measurement_models <- list(
+  `Main result (TWFE)`=m_measure_main,
+  `High-trust sample`=m_measure_high,
+  `Any aid (0/1)`=m_measure_binary
+)
+measurement_terms <- c("aid_l1", "aid_l1", "aid_any_l1")
+
+measurement_table <- rbindlist(list(
+  as.data.table(c(list(Term="A(i,t-1)"),
+    Map(function(m, term) coef_text(m, term), measurement_models, measurement_terms))),
+  as.data.table(c(list(Term=""),
+    Map(function(m, term) se_text(m, term), measurement_models, measurement_terms))),
+  data.table(Term=c("ADM2 fixed effects", "Country x year-month fixed effects",
+                    "Country fixed effects", "Disaster-type fixed effects",
+                    "Full controls"))
+), fill=TRUE)
+for (nm in names(measurement_models)) {
+  measurement_table[is.na(get(nm)), (nm) := "Yes"]
+}
+measurement_table <- rbind(measurement_table,
+  as.data.table(c(list(Term="Observations"),
+    lapply(measurement_models, function(m) n_text(nobs(m))))), fill=TRUE)
+```
+
+## Results
+
+```{r table-c}
+knitr::kable(tables[["C"]], caption="Table C. Aid measurement")
+```
+
+-   The continuous-aid coefficient in the high-confidence sample is 8.067, compared with 7.601 in the benchmark full-sample TWFE model. Both estimates are significantly positive.
+
+-   The coefficient on the binary any-aid indicator is 79.324 and is also significantly positive. Because this indicator has different units from the continuous aid measure, its coefficient magnitude cannot be compared directly with the continuous-aid coefficients.
+
+The larger coefficient in the high-confidence sample is consistent with the **potential of attenuation** caused by random measurement error.
+
+The high-confidence restriction changes both event selection and the precision of aid measurement. The increase from 7.601 to 8.067 is consistent with attenuation. The binary estimate of 79.324 tests a change from no aid to any aid, so its magnitude has a different interpretation.
+
+# Table D. Fixed effects and observed controls
+
+## Estimation
+
+The specifications introduce lagged recovery, controls and fixed effects in stages. The within-fixed-effects comparison isolates the sensitivity of the aid coefficient to the observed control set. The uncontrolled and fixed-effects regressions also differ in which variation identifies the coefficient.
+
+```{r estimate-d, eval=FALSE}
+ovb_needed <- unique(c(y_var, "aid_l1", "outcome_l1", xvars, main_fe))
+ovb_data <- panel[complete.cases(panel[, ..ovb_needed])]
+
+m_ovb_uncontrolled <- feols(
+  as.formula(paste(y_var, "~ aid_l1")),
+  data=ovb_data, cluster=~city_id, mem.clean=TRUE)
+m_ovb_nofe_full <- feols(
+  as.formula(paste(y_var, "~ outcome_l1 + aid_l1 +", paste(xvars, collapse=" + "))),
+  data=ovb_data, cluster=~city_id, mem.clean=TRUE)
+m_ovb_fe_none <- fit_model(
+  make_formula(y_var, c("outcome_l1", "aid_l1")), ovb_data)
+m_ovb_fe_core <- fit_model(
+  make_formula(y_var, c("outcome_l1", "aid_l1", core_controls)), ovb_data)
+m_ovb_full <- fit_model(make_formula(y_var, base_rhs), ovb_data)
+
+ovb_models <- list(
+  `Uncontrolled`=m_ovb_uncontrolled,
+  `No FE + full controls`=m_ovb_nofe_full,
+  `FE + no controls`=m_ovb_fe_none,
+  `FE + core controls`=m_ovb_fe_core,
+  `FE + full controls`=m_ovb_full
+)
+
+ovb_table <- data.table(Term=c("A(i,t-1)", "", "Fixed effects", "Controls", "Observations"))
+for (nm in names(ovb_models)) {
+  m <- ovb_models[[nm]]
+  ovb_table[, (nm) := c(
+    coef_text(m, "aid_l1"), se_text(m, "aid_l1"),
+    if (nm %chin% c("Uncontrolled", "No FE + full controls")) "No" else "Yes",
+    fcase(nm == "Uncontrolled", "No",
+          nm %chin% c("No FE + full controls", "FE + full controls"), "Full",
+          nm == "FE + core controls", "Core", default="No"),
+    n_text(nobs(m))) ]
+}
+```
+
+## Results
+
+```{r table-d}
+knitr::kable(tables[["D"]], caption="Table D. Fixed effects and observed controls")
+```
+
+-   The aid coefficient is -44.400 in the uncontrolled model, which contains aid but excludes lagged recovery, the observed controls and fixed effects. It becomes 4.276 when lagged recovery and the full set of observed controls are included without fixed effects.
+
+-   After fixed effects are introduced, the aid coefficients are 7.545 with no additional controls, 7.546 with the core controls and 7.601 with the full controls.
+
+-   The coefficient remains significantly positive in the full model. Once fixed effects are included, adding the observed controls does not move the estimate towards zero.
+
+The small change between the fixed-effects specifications indicates that the **result is stable** across the observed control sets. The coefficient increases slightly rather than decreases when the full controls are added. This pattern is consistent with negative selection and suggests that the main model may underestimate the aid effect.
+
+The largest change occurs when moving away from the uncontrolled specification. Across the three fixed-effects specifications, the range is only 7.545–7.601. This comparison addresses sensitivity to the measured controls within the chosen fixed effects.
+
+# Table E. Oster sensitivity
+
+## Estimation
+
+The restricted specification includes the full observed controls without fixed effects. The full specification adds the fixed effects. The diagnostic uses the change in both the aid coefficient and the model R², with the maximum R² set to the smaller of 1 and 1.3 times the full-model R².
+
+```{r estimate-e, eval=FALSE}
+b_restricted <- unname(coef(m_ovb_nofe_full)["aid_l1"])
+b_full <- unname(coef(m_ovb_full)["aid_l1"])
+r_restricted <- get_fit(m_ovb_nofe_full, "r2")
+r_full <- get_fit(m_ovb_full, "r2")
+rmax <- min(1, 1.3*r_full)
+
+# Oster statistic
+oster_delta <- ((b_full-b_restricted)/(r_full-r_restricted)) *
+  ((rmax-r_full)/b_full)
+
+oster_table <- data.table(
+  Model=c("Restricted: no FE + full controls",
+          "Full: full FE + full controls"),
+  Estimate=c(b_restricted, b_full),
+  R2=c(r_restricted, r_full),
+  Rmax=c(NA_real_, rmax),
+  `Oster &delta;`=c(NA_real_, oster_delta)
+)
+```
+
+## Results
+
+```{r table-e}
+knitr::kable(tables[["E"]], caption="Table E. Oster sensitivity")
+```
+
+The restricted and full models have R² values of 0.8690 and 0.8727. With Rmax capped at 1, the specified Oster-style calculation gives δ = 15.2593. In the original diagnostic, the benchmark is 1. Interpreting 15.2593 as a measure of robustness requires the proportional-selection assumption and the specified R² bound. This comparison cannot rule out confounding by an unobserved factor that operates differently from the observed controls.
+
+# Table F. Split-panel jackknife
+
+## Estimation
+
+Each city’s time series is split into two halves. Lags are constructed separately within each half to keep observations from crossing the split. The jackknife estimate is twice the full-panel coefficient minus the average of the two half-panel coefficients. The correction targets finite-time bias from combining a lagged outcome with city fixed effects.
+
+```{r estimate-f, eval=FALSE}
+panel[, `:=`(unit_rank=seq_len(.N), unit_n=.N), by=city_id]
+panel[, panel_half := fifelse(unit_rank <= floor(unit_n/2), "first", "second")]
+
+make_half_panel <- function(which_half) {
+  z <- copy(panel[panel_half == which_half])
+  z[, c("outcome_l1", "aid_l1") := .(NA_real_, NA_real_)]
+  setorderv(z, c("city_id", "time_id"))
+  strict_shift(z, y_var, "outcome_l1", 1L, "lag")
+  strict_shift(z, aid_var, "aid_l1", 1L, "lag")
+  z
+}
+
+first_half <- make_half_panel("first")
+second_half <- make_half_panel("second")
+m_spj_full <- m_base
+m_spj_first <- fit_model(make_formula(y_var, base_rhs), first_half)
+m_spj_second <- fit_model(make_formula(y_var, base_rhs), second_half)
+spj_estimate <- 2*coef(m_spj_full)["aid_l1"] -
+  mean(c(coef(m_spj_first)["aid_l1"], coef(m_spj_second)["aid_l1"]))
+
+spj_models <- list(
+  `Full sample FE`=m_spj_full,
+  `First half FE`=m_spj_first,
+  `Second half FE`=m_spj_second
+)
+spj_table <- regression_table(
+  spj_models, terms="aid_l1", labels="A(i,t-1)")
+spj_table[, `SPJ corrected` := c(
+  sprintf("%.3f", spj_estimate), "NA", rep("Yes", 5L), "NA")]
+```
+
+## Results
+
+```{r table-f}
+knitr::kable(tables[["F"]], caption="Table F. Split-panel jackknife")
+```
+
+-   The aid coefficient increases from 7.601 in the full-sample TWFE model to 7.904 after the SPJ correction.
+
+The upward correction indicates that finite-time dynamic-panel bias may cause the uncorrected linear estimate to be too small. This diagnostic therefore supports the possibility that the main model **underestimates** the aid effect. The SPJ value is a corrected point estimate only.
+
+The separate half-panel estimates are 7.534 and 7.065. Their average lies below the full-panel estimate, which explains why the correction moves it upward. Table F gives no standard error for the corrected estimate.
+
+# Table G. Diagnostic summary
+
+## Estimation
+
+```{r estimate-g, eval=FALSE}
+diagnostic_estimates <- list(
+  targeting = coef(m_target_joint)[c("outcome_l1", "recovery_change_lag1")],
+  leads = coef(m_joint)[c("aid_lead1", "aid_lead2", "aid_lead3")],
+  measurement = c(continuous = unname(coef(m_measure_main)["aid_l1"]),
+                  high_trust = unname(coef(m_measure_high)["aid_l1"]),
+                  binary = unname(coef(m_measure_binary)["aid_any_l1"])),
+  sensitivity = c(restricted = b_restricted, adjusted = b_full, delta = oster_delta),
+  jackknife = c(baseline = unname(coef(m_spj_full)["aid_l1"]),
+                corrected = unname(spj_estimate))
+)
+```
+
+## Results
+
+```{r table-g}
+if (.Platform$OS.type == "windows" && !l10n_info()[["UTF-8"]])
+  invisible(Sys.setlocale("LC_CTYPE", ".UTF-8"))
+if (!exists("diagnostics", inherits = FALSE)) {
+  table_path <- "Table_G.csv"
+  diagnostics <- data.table::fread(table_path, encoding = "UTF-8", data.table = FALSE)
+}
+diagnostics[] <- lapply(diagnostics, function(x) gsub("[[:space:]]+", " ", x))
+knitr::kable(diagnostics, caption = "Table G. Summary of robustness checks")
+```
+
+Tables A and B indicate compensatory targeting. Tables C and F show larger estimates under the high-confidence restriction and the split-panel correction. Tables D and E show how the estimate changes across specifications. These checks support the positive association, while its causal interpretation still depends on the identifying assumptions.

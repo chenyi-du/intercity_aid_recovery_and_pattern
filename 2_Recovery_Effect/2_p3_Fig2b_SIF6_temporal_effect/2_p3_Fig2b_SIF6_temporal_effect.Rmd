@@ -1,0 +1,243 @@
+---
+title: "Temporal effects"
+output: html_document
+---
+
+This script supports Results *Section 2. Intercity aid is associated with improved post-disaster recovery*.
+
+- **Fig. 2b and Supplementary Fig. 6**. Trace the monthly and cumulative effects of aid.
+- **Statistics**. Supports 12-month recovery effects in **paragraph 3** of Section 2.
+
+# Setup
+
+```{r install-packages}
+source("../../shared_code/check_package_versions.R", local = TRUE)
+source("../../shared_code/plot_fonts.R", local = TRUE)
+source("../../shared_code/save_plot.R", local = TRUE)
+check_package_versions(c(arrow = "19.0.1.1", data.table = "1.17.8", fixest = "0.13.2", ggplot2 = "4.0.2", knitr = "1.51", ragg = "1.5.0", rmarkdown = "2.30", systemfonts = "1.3.1"))
+```
+
+```{r setup, include=FALSE}
+# Font and graphics
+library(data.table)
+library(ggplot2)
+knitr::opts_chunk$set(message = FALSE, fig.retina = 1, dev = 'ragg_png')
+plot_family <- manuscript_font()
+
+```
+
+# 1. Data
+
+## Inputs
+
+```{r read-sample}
+d <- as.data.table(arrow::read_parquet("../../data/temporal_sample.parquet"))
+```
+
+# 2. Estimation
+
+## Monthly lags
+
+```{r lag-design, eval=FALSE}
+library(fixest)
+library(splines)
+Y <- "ry_12"
+A <- "aid"
+ID <- "panel_id"
+TT <- "month"
+CL <- "city_id"
+X <- c("sv", "cmpd", "l_gdpT", "l_pop", "l_n", "l_i", "cpi", "ge")
+FE0 <- c("city_id", "country_month_fe", "country_id", "disaster_type")
+setorderv(d, c(ID, TT))
+lagk<-function(v,t,g,k){
+  z<-shift(v,k);tl<-shift(t,k);gl<-shift(g,k)
+  out<-rep(NA_real_,length(v));pre<-t-k<0;out[pre]<-0
+  ok<-!is.na(tl)&g==gl&t-tl==k;out[ok]<-z[ok];out
+}
+strict_lag<-function(v,t,g,k){
+  z<-shift(v,k);tl<-shift(t,k);gl<-shift(g,k)
+  z[is.na(tl)|g!=gl|t-tl!=k]<-NA_real_;z
+}
+```
+
+## Model uncertainty
+
+```{r curve-functions, eval=FALSE}
+qlo<-function(z)unname(quantile(z,.025,na.rm=TRUE))
+qhi<-function(z)unname(quantile(z,.975,na.rm=TRUE))
+
+fit_multi_twfe<-function(yv,z,xm,cl){
+  keep<-apply(xm,2,sd)>1e-10
+  q<-qr(xm[,keep,drop=FALSE],tol=1e-7,LAPACK=FALSE)
+  ry<-qr.resid(q,yv);rz<-apply(z,2,function(v)qr.resid(q,v))
+  bread<-solve(crossprod(rz));gamma<-drop(bread%*%crossprod(rz,ry))
+  u<-drop(ry-rz%*%gamma)
+  sg<-data.table(cluster=cl,rz*u)[,lapply(.SD,sum),by=cluster]
+  g<-nrow(sg);influence<-sqrt(g/(g-1))*as.matrix(sg[,-1])%*%bread
+  list(gamma=gamma,cluster=sg$cluster,influence=influence,n=length(yv))
+}
+
+curve_table<-function(point,draws,model){
+  cumulative_draws<-apply(draws,2,cumsum)
+  data.table(month=seq_along(point),monthly_effect=point,
+             cumulative_effect=cumsum(point),
+             monthly_low=apply(draws,1,qlo),monthly_high=apply(draws,1,qhi),
+             cumulative_low=apply(cumulative_draws,1,qlo),
+             cumulative_high=apply(cumulative_draws,1,qhi),model=model)
+}
+
+make_raw_curve<-function(mfit,basis,seed,model,n_boot=100L){
+  set.seed(seed)
+  w<-matrix(sample(c(-1,1),nrow(mfit$influence)*n_boot,TRUE),
+            nrow(mfit$influence),n_boot)
+  gamma_draws<-sweep(t(mfit$influence)%*%w,1,mfit$gamma,"+")
+  point<-drop(basis%*%mfit$gamma)
+  draws<-basis%*%gamma_draws
+  list(point=point,draws=draws,gamma_draws=gamma_draws,
+       table=curve_table(point,draws,model),model=model)
+}
+
+```
+
+## Lag-response curve
+
+```{r fit-dlnm, eval=FALSE}
+lag_months<-24L
+basis<-ns(seq_len(lag_months),df=3L,intercept=TRUE)
+zn<-paste0("Z",seq_len(ncol(basis)))
+for(z in zn)d[,(z):=0]
+valid<-rep(TRUE,nrow(d))
+for(k in seq_len(lag_months)){
+  al<-d[,lagk(get(A),get(TT),get(ID),k)]
+  valid<-valid&is.finite(al);al[!is.finite(al)]<-0
+  for(j in seq_along(zn))set(d,j=zn[j],value=d[[zn[j]]]+al*basis[k,j])
+}
+d[!valid,(zn):=NA_real_]
+
+vars<-unique(c(Y,zn,X,FE0,CL))
+ok<-complete.cases(d[,..vars])
+dm<-demean(d[ok,c(Y,zn,X),with=FALSE],f=d[ok,..FE0],as.matrix=TRUE,nthreads=2)
+yv<-dm[,1];zv<-dm[,2:(length(zn)+1),drop=FALSE]
+xm<-dm[,-seq_len(length(zn)+1),drop=FALSE]
+cl<-d[[CL]][ok]
+fit_twfe_dlnm <- fit_multi_twfe(yv, zv, xm, cl)
+dlnm <- make_raw_curve(fit_twfe_dlnm, basis, 32004, "TWFE-DLNM")$table
+```
+
+# 3. DLNM results
+
+```{r load-data}
+# Temporal effects
+curves <- as.data.table(arrow::read_parquet("recovery_temporal_curves.parquet"))
+# Confidence intervals
+curve_long<-function(curve,n_months){
+  z<-curve[month<=n_months]
+  out<-rbind(z[,.(month,effect_type="Monthly effect",value=monthly_effect,
+         low=monthly_low,high=monthly_high)],
+    z[,.(month,effect_type="Cumulative effect",value=cumulative_effect,
+         low=cumulative_low,high=cumulative_high)])
+  out[,effect_type:=factor(effect_type, levels=c("Monthly effect","Cumulative effect"))]
+  out
+}
+
+single_model_plot<-function(curve,title,n_months,x_breaks){
+  z<-curve_long(curve,n_months)
+  ggplot(z,aes(month,value,colour=effect_type,fill=effect_type))+
+    geom_ribbon(aes(ymin=low,ymax=high),alpha=.14,colour=NA)+
+    geom_line(linewidth=.95)+
+    geom_hline(yintercept=0,colour="grey65",linewidth=.3)+
+    facet_wrap(~effect_type,ncol=1,scales="free_y")+
+    scale_colour_manual(values=c("Monthly effect"="#1D4ED8",
+                                 "Cumulative effect"="#FF802A"))+
+    scale_fill_manual(values=c("Monthly effect"="#1D4ED8",
+                               "Cumulative effect"="#FF802A"))+
+    scale_x_continuous(limits=c(1,n_months),breaks=x_breaks, expand=expansion(mult=c(0,.01)))+
+    theme_classic(base_size=6,base_family=plot_family)+
+    theme(text=element_text(size=6,family=plot_family),
+          axis.title=element_text(size=6),axis.text=element_text(size=6),
+          plot.title=element_text(size=6,face="bold"),
+          legend.position="none",plot.margin=margin(4,4,4,4), strip.background=element_blank(),
+          strip.text=element_text(size=6,face="bold"))+
+    labs(x="Month after aid", y=NULL,title=title)
+}
+```
+
+```{r plot-fig2b}
+# Distributed-lag effects
+p <- single_model_plot(curves[model == "TWFE-DLNM"], "TWFE-DLNM", 12L, c(1, 3, 6, 9, 12))
+save_plot(p, "Fig2b", 89, 82)
+```
+
+```{r dlnm-result}
+knitr::kable(curves[model == "TWFE-DLNM" & month == 12, .(month, monthly_effect, cumulative_effect, cumulative_low, cumulative_high)], digits=3)
+```
+
+# 4. G-computation
+
+## Autoregressive model
+
+```{r fit-gcomp, eval=FALSE}
+multi_parameter_draws<-function(fit,seed,n_boot=500L){
+  set.seed(seed)
+  w<-matrix(sample(c(-1,1),length(fit$cluster)*n_boot,TRUE),
+            length(fit$cluster),n_boot)
+  sweep(t(fit$influence)%*%w,1,fit$gamma,"+")
+}
+
+d[,previous_recovery:=strict_lag(get(Y),get(TT),get(ID),1L)]
+d[,A_l1_g:=strict_lag(get(A),get(TT),get(ID),1L)]
+
+# Aid response
+fit_gcomp_ar<-function(state_lags,seed){
+  z_names<-c(state_lags,"A_l1_g")
+  vars<-unique(c(Y,z_names,X,FE0,CL))
+  ok<-complete.cases(d[,..vars])
+  dm<-demean(d[ok,c(Y,z_names,X),with=FALSE],f=d[ok,..FE0],
+             as.matrix=TRUE,nthreads=2)
+  yv<-dm[,1];zv<-dm[,2:(length(z_names)+1),drop=FALSE]
+  xm<-dm[,-seq_len(length(z_names)+1),drop=FALSE]
+  fit<-fit_multi_twfe(yv,zv,xm,d[[CL]][ok])
+  list(fit=fit,draws=multi_parameter_draws(fit,seed),
+       aid_sd=sd(d$A_l1_g[ok]),n=sum(ok))
+}
+
+ar1<-fit_gcomp_ar("previous_recovery", 51001)
+rho1<-ar1$fit$gamma[1];beta1<-ar1$fit$gamma[2]
+gcomp_months<-24L
+ar1_point_raw<-ar1$aid_sd*beta1*rho1^(0:(gcomp_months-1L))
+ar1_draw_raw<-vapply(seq_len(ncol(ar1$draws)),function(j){
+  ar1$aid_sd*ar1$draws[2,j]*ar1$draws[1,j]^(0:(gcomp_months-1L))
+},numeric(gcomp_months))
+aid_increase<-curve_table(ar1_point_raw,ar1_draw_raw,"GCOMP +1 SD: AR(1)")
+
+# Zero-aid contrast
+path_months<-24L
+path_lags<-paste0("PATH_A_l",seq_len(path_months))
+for(k in seq_len(path_months))
+  d[,(path_lags[k]):=lagk(get(A),get(TT),get(ID),k)]
+path_ok<-complete.cases(d[,..path_lags])
+path_mean<-d[path_ok&between(get(TT),1L,path_months),
+             lapply(.SD,mean),by=TT,.SDcols=path_lags]
+setorder(path_mean,month)
+aid_history_mean<-as.matrix(path_mean[,..path_lags])
+
+path_ar1_point_raw<-drop(aid_history_mean%*%(beta1*rho1^(0:(path_months-1L))))
+path_ar1_draw_raw<-vapply(seq_len(ncol(ar1$draws)),function(j){
+  weights<-ar1$draws[2,j]*ar1$draws[1,j]^(0:(path_months-1L))
+  drop(aid_history_mean%*%weights)
+},numeric(nrow(aid_history_mean)))
+aid_path<-curve_table(path_ar1_point_raw,path_ar1_draw_raw,
+                                     "Observed aid path vs zero: AR(1)")
+```
+
+# 5. G-computation results
+
+```{r plot-sif6_1sd}
+# Monthly and cumulative effects
+p <- single_model_plot(curves[model == "GCOMP +1 SD: AR(1)"], "GCOMP +1 SD: AR(1)", 12L, c(1, 3, 6, 9, 12))
+save_plot(p, "SIF6", 89, 82)
+```
+
+```{r gcomp-results}
+knitr::kable(curves[model != "TWFE-DLNM" & month == 12, .(model, month, cumulative_effect, cumulative_low, cumulative_high)], digits=3)
+```

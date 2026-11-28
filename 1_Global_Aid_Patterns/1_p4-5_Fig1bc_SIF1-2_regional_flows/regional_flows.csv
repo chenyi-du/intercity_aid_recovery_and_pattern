@@ -1,0 +1,125 @@
+scope,basis,source,target,width,colour
+all,total,Asia,Asia,14.0,#da70d6
+all,total,Oceania,Oceania,6.410754593673493,#da70d6
+all,total,North America,North America,12.563448512134409,#da70d6
+all,total,Europe,Europe,5.419481600325776,#da70d6
+all,total,North America,South America,9.172562321044468,#da70d6
+all,total,North America,Asia,8.082838499862175,#da70d6
+all,total,South America,South America,3.0016956345036783,#da70d6
+all,total,Africa,Africa,3.4314066958772584,#da70d6
+all,total,Europe,South America,4.309535510897095,#da70d6
+all,total,Asia,Oceania,2.3959354142032785,#da70d6
+all,total,North America,Oceania,2.823934011138572,#da70d6
+all,total,Europe,Asia,6.446170632378114,#da70d6
+all,total,North America,Europe,2.282746065528983,#db73d7
+all,total,Asia,South America,3.127838736726126,#da70d6
+all,total,Europe,Africa,1.924715044635101,#db73d7
+all,total,Asia,Europe,1.771195391689984,#dd7dda
+all,total,Oceania,Africa,1.7288077863546731,#dc78d8
+all,total,Europe,North America,2.7339611882746766,#da70d6
+all,total,Europe,Oceania,2.251182528482645,#df82db
+all,total,Asia,Africa,2.0299524909490687,#de7fda
+all,total,North America,Africa,1.812438960021632,#e086dc
+all,total,Asia,North America,2.2872153681208403,#dd7dda
+all,total,Oceania,Asia,3.263837956725848,#da70d6
+all,total,Oceania,South America,1.7164731672122553,#e18cde
+all,total,Oceania,Europe,1.2168602610342518,#e599e2
+all,total,Oceania,North America,1.7288077863546731,#e18ade
+all,total,South America,North America,1.451042309047979,#e28fdf
+all,total,Africa,Oceania,0.982582601387554,#e9aae6
+all,total,Africa,Asia,1.5732679736298043,#e086dc
+all,total,South America,Europe,0.7105737008316444,#ebb1e9
+all,total,Africa,South America,0.9948160041047468,#eaaee8
+all,total,South America,Oceania,0.6697919090555597,#eebdec
+all,total,Africa,North America,0.8616994689460983,#eaaee8
+all,total,South America,Africa,0.6,#f0c6ef
+all,total,Africa,Europe,0.6478653070150802,#f1c9ef
+all,total,South America,Asia,0.9446046126161004,#eab0e8
+all,per_disaster,Asia,Asia,9.767867915114367,#da70d6
+all,per_disaster,Oceania,Oceania,11.60599470229413,#da70d6
+all,per_disaster,North America,North America,14.0,#da70d6
+all,per_disaster,Europe,Europe,9.410132581946096,#da70d6
+all,per_disaster,North America,South America,13.22911277537475,#da70d6
+all,per_disaster,North America,Asia,5.612669741791639,#da70d6
+all,per_disaster,South America,South America,4.161415971478618,#da70d6
+all,per_disaster,Africa,Africa,5.201057583178902,#da70d6
+all,per_disaster,Europe,South America,6.083203634311496,#da70d6
+all,per_disaster,Asia,Oceania,4.121447718072071,#da70d6
+all,per_disaster,North America,Oceania,4.919335609094358,#da70d6
+all,per_disaster,Europe,Asia,4.463355271813529,#dd7ad9
+all,per_disaster,North America,Europe,3.773329535869115,#de80db
+all,per_disaster,Asia,South America,4.346775251294341,#e087dd
+all,per_disaster,Europe,Africa,2.7941991789217453,#e28dde
+all,per_disaster,Asia,Europe,2.8540584132224294,#e497e1
+all,per_disaster,Oceania,Africa,2.481247931957252,#e498e2
+all,per_disaster,Europe,North America,2.9163169810961804,#e59ce3
+all,per_disaster,Europe,Oceania,3.851595023380909,#e7a0e4
+all,per_disaster,Asia,Africa,2.9623103063010703,#e9aae6
+all,per_disaster,North America,Africa,2.614844207633342,#eebcec
+all,per_disaster,Asia,North America,2.4125685253058133,#f1c8ef
+all,per_disaster,Oceania,Asia,2.228631254146016,#f1c9f0
+all,per_disaster,Oceania,South America,2.2728631553284404,#f1c9f0
+all,per_disaster,Oceania,Europe,1.857902403777362,#f2ccf0
+all,per_disaster,Oceania,North America,1.7829107997573654,#f3cff1
+all,per_disaster,South America,North America,1.4697037725110014,#f3d2f2
+all,per_disaster,Africa,Oceania,1.4866327837173994,#f4d5f3
+all,per_disaster,Africa,Asia,1.041465193954606,#f6daf5
+all,per_disaster,South America,Europe,0.9480910431830828,#f6dbf5
+all,per_disaster,Africa,South America,1.212433772582051,#f6dbf5
+all,per_disaster,South America,Oceania,0.903518942636496,#f6dbf5
+all,per_disaster,Africa,North America,0.8051635972269856,#f6dbf5
+all,per_disaster,South America,Africa,0.6780385591975416,#f6dbf5
+all,per_disaster,Africa,Europe,0.8354022744429082,#f6dbf5
+all,per_disaster,South America,Asia,0.6,#f6dbf5
+reciprocal,total,North America,North America,14.0,#4361ee
+reciprocal,total,Oceania,Oceania,6.422053836266223,#4361ee
+reciprocal,total,Asia,Asia,11.817695259776626,#4361ee
+reciprocal,total,Europe,Europe,4.842289093176768,#4361ee
+reciprocal,total,South America,South America,2.043565821966738,#4361ee
+reciprocal,total,North America,Asia,4.665935430290618,#4361ee
+reciprocal,total,Africa,Africa,2.4760244989031395,#4361ee
+reciprocal,total,North America,South America,4.027752194863696,#4361ee
+reciprocal,total,North America,Oceania,2.4341625107654368,#4361ee
+reciprocal,total,Asia,Oceania,1.8870710660560823,#4361ee
+reciprocal,total,Europe,Oceania,1.817503857433362,#4a67ef
+reciprocal,total,North America,Europe,1.6893224710228516,#4f6bef
+reciprocal,total,Oceania,North America,1.817503857433362,#4764ee
+reciprocal,total,South America,North America,1.6435855445671477,#4865ee
+reciprocal,total,Asia,North America,1.8870710660560823,#4e6aef
+reciprocal,total,Europe,North America,1.7865961055546515,#4f6bef
+reciprocal,total,Asia,Africa,0.9892378403959198,#5f78f1
+reciprocal,total,Oceania,Europe,1.144826449017072,#6880f1
+reciprocal,total,Oceania,Asia,2.137191007209512,#4361ee
+reciprocal,total,Asia,Europe,0.9633045326477596,#7188f2
+reciprocal,total,Europe,Asia,1.7655930431531783,#4a67ef
+reciprocal,total,Africa,Asia,0.8076833642407668,#5e77f0
+reciprocal,total,Africa,North America,0.6,#8094f4
+reciprocal,total,South America,Europe,0.7680193711197426,#95a6f5
+reciprocal,total,North America,Africa,0.6,#d0d8fb
+reciprocal,total,Europe,South America,0.6,#d0d8fb
+reciprocal,per_disaster,North America,North America,14.0,#4361ee
+reciprocal,per_disaster,Oceania,Oceania,10.33524627957539,#4361ee
+reciprocal,per_disaster,Asia,Asia,7.522619759464879,#4361ee
+reciprocal,per_disaster,Europe,Europe,7.460610800007617,#4361ee
+reciprocal,per_disaster,South America,South America,2.5321332881993217,#4361ee
+reciprocal,per_disaster,North America,Asia,3.068744904575392,#4361ee
+reciprocal,per_disaster,Africa,Africa,3.3277444788798536,#4361ee
+reciprocal,per_disaster,North America,South America,5.117844738950149,#4361ee
+reciprocal,per_disaster,North America,Oceania,3.742147027659634,#4361ee
+reciprocal,per_disaster,Asia,Oceania,2.8376519197369547,#4361ee
+reciprocal,per_disaster,Europe,Oceania,2.7226378750473765,#4361ee
+reciprocal,per_disaster,North America,Europe,2.435783963419567,#4361ee
+reciprocal,per_disaster,Oceania,North America,1.817503857433362,#4361ee
+reciprocal,per_disaster,South America,North America,1.643585544567148,#4361ee
+reciprocal,per_disaster,Asia,North America,1.887071066056083,#4361ee
+reciprocal,per_disaster,Europe,North America,1.786596105554652,#4663ee
+reciprocal,per_disaster,Asia,Africa,1.2214378963705923,#4764ee
+reciprocal,per_disaster,Oceania,Europe,1.5680303359101813,#4b68ef
+reciprocal,per_disaster,Oceania,Asia,1.4939281505272606,#4c69ef
+reciprocal,per_disaster,Asia,Europe,1.278742085792801,#5772f0
+reciprocal,per_disaster,Europe,Asia,1.262509469293724,#5772f0
+reciprocal,per_disaster,Africa,Asia,0.6659556232636515,#6c84f2
+reciprocal,per_disaster,Africa,North America,0.6,#7f93f3
+reciprocal,per_disaster,South America,Europe,0.9675195966174904,#8195f4
+reciprocal,per_disaster,North America,Africa,0.6700109510879555,#d0d8fb
+reciprocal,per_disaster,Europe,South America,0.6509366794744184,#d0d8fb

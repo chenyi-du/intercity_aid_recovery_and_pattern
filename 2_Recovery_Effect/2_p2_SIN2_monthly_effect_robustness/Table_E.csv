@@ -1,0 +1,4 @@
+Model,Estimate,R2,Rmax,Oster δ
+Restricted,4.275851,0.869018,NA,NA
+Full: full FE + full controls,7.601461,0.872668,1,15.25932
+s

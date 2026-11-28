@@ -1,0 +1,142 @@
+---
+title: "GDP gains and break-even time"
+output: html_document
+---
+
+This script supports Results *Section 2. Intercity aid is associated with improved post-disaster recovery*.
+
+-   **Extended Data Fig. 6 and Supplementary Fig. 7**. Map break-even times and compare conversion elasticities.
+-   **Statistics**. Supports the distribution of time to break even in **paragraph 3** of Section 2.
+
+# Setup
+
+```{r install-packages}
+source("../../shared_code/check_package_versions.R", local = TRUE)
+source("../../shared_code/plot_fonts.R", local = TRUE)
+source("../../shared_code/save_plot.R", local = TRUE)
+check_package_versions(c(arrow = "19.0.1.1", data.table = "1.17.8", ggplot2 = "4.0.2", knitr = "1.51", patchwork = "1.3.0", ragg = "1.5.0", rmarkdown = "2.30", scales = "1.4.0", sf = "1.0-20", systemfonts = "1.3.1"))
+```
+
+```{r setup, include=FALSE}
+# Font and graphics
+library(data.table)
+library(ggplot2)
+library(patchwork)
+library(scales)
+knitr::opts_chunk$set(message = FALSE, fig.retina = 1, dev = 'ragg_png')
+plot_family <- manuscript_font()
+
+```
+
+# 1. Data
+
+## Inputs
+
+```{r read-sample}
+city_input <- as.data.table(arrow::read_parquet("../../data/benefit_sample.parquet"))
+curves <- as.data.table(arrow::read_parquet("../2_p3_Fig2b_SIF6_temporal_effect/recovery_temporal_curves.parquet"))
+effects <- curves[model == "TWFE-DLNM" & between(month, 1L, 12L), .(month, cumulative_effect)][order(month)]
+reported <- fread("reached_summary.csv")
+box <- fread("box_summaries.csv")
+```
+
+# 2. Estimation
+
+```{r calculate-benefits}
+elasticities <- c(.40, .23, .39, .31, .33, .65)
+benchmark <- 1100000
+
+# Event-level gains
+event_month <- CJ(event = seq_len(nrow(city_input)), month = effects$month, phi = elasticities)
+event_month[, city_id := city_input$city_id[event]]
+event_month[, ntl_gain := effects$cumulative_effect[match(month, effects$month)] *
+              city_input$initial_loss_share[event] / (100 * 12)]
+event_month[, gdp_share := (1 + ntl_gain)^phi - 1]
+event_month[, gdp_value := city_input$gdp[event] * gdp_share]
+
+# City-level gains
+city_month <- event_month[, .(gdp_share = mean(gdp_share), gdp_value = mean(gdp_value)),
+                          by = .(city_id, phi, month)]
+reached <- city_month[gdp_value >= benchmark, .(first_month = min(month)), by = .(city_id, phi)]
+at_year_end <- merge(reached, city_month, by = c("city_id", "phi"))
+break_even <- at_year_end[, .(
+  mean_month = mean(first_month), median_month = median(as.numeric(first_month)),
+  Q1_month = quantile(first_month, .25), Q3_month = quantile(first_month, .75),
+  mean_gdp_pct = 100 * mean(gdp_share)
+), by = phi]
+
+# Boxplot statistics
+box_stats <- function(x) {
+  q <- unname(quantile(x, c(.25, .50, .75)))
+  span <- 1.5 * (q[3] - q[1])
+  inside <- x[x >= q[1] - span & x <= q[3] + span]
+  c(ymin = min(inside), lower = q[1], middle = q[2], upper = q[3], ymax = max(inside),
+    average = mean(x))
+}
+distributions <- melt(at_year_end[, .(phi, time = as.numeric(first_month), gdp = 100 * gdp_share)],
+                      id.vars = "phi", variable.name = "metric", value.name = "value",
+                      variable.factor = FALSE)
+boxes <- distributions[, as.list(box_stats(value)), by = .(phi, metric)]
+```
+
+# 3. Results
+
+```{r load-data}
+# Map and distributions
+library(sf)
+world_land <- st_read("../../1_Global_Aid_Patterns/1_p2_Fig1a_global_distribution/world_outline.geojson", quiet=TRUE)
+map_points <- st_as_sf(fread("map_symbols.csv"), coords=c("lon","lat"), crs=4326)
+box[, label := factor(label, unique(label[order(order)]))]
+box[, type := ifelse(order == 1L, "Main-text estimate", "Alternative estimate")]
+panel <- function(key, title) {
+  d <- box[metric == key]
+  ggplot(d, aes(label, fill = type)) +
+    geom_errorbar(aes(ymin=ymin, ymax=ymax), width=.22, linewidth=0.35) +
+    geom_boxplot(aes(ymin=ymin, lower=lower, middle=middle, upper=upper, ymax=ymax),
+                 stat="identity", width=.46, linewidth=.2, colour="#272727") +
+    geom_point(aes(y=average), shape=23, size=1.5, fill="white", stroke=.22) +
+    scale_fill_manual(values=c("Main-text estimate"="#FFE059", "Alternative estimate"="#63B4FC")) +
+    labs(x=NULL, y=title) + theme_classic(base_family=plot_family,base_size=6) +
+    theme(legend.position="none", axis.text=element_text(size=6), axis.title=element_text(size=6))
+}
+```
+
+```{r ed6}
+# Break-even map
+map_colour_breaks <- c(1,3,6,12)
+map_colour_limits <- c(1,12)
+p_map <- ggplot()+
+ geom_sf(data=world_land,fill="#F0F2F5",colour=NA)+
+ geom_sf(data=map_points,aes(colour=months_to_break_even),
+         size=1,alpha=.78,stroke=0,show.legend=TRUE)+
+ scale_colour_gradientn(colours=c("#FFE70B","#B8E986","#7BE78B","#78C9D4","#2270EC"),
+   values=scales::rescale(log10(c(1,2,4,7,12)),from=log10(map_colour_limits)), trans="log10",
+   limits=map_colour_limits, breaks=map_colour_breaks, labels=as.character(map_colour_breaks),
+   oob=scales::squish, name=NULL, guide=guide_colourbar(title=NULL,direction="horizontal",
+      barwidth=grid::unit(26,"mm"), barheight=grid::unit(2,"mm"),
+      nbin=512,ticks=TRUE,frame.colour=NA))+
+ coord_sf(crs=st_crs(4326),xlim=c(-180,180),ylim=c(-60,85), expand=FALSE)+
+ theme_void(base_family=plot_family,base_size=6)+
+ theme(plot.background=element_rect(fill="white",colour=NA),
+   panel.background=element_rect(fill="white",colour=NA), legend.position=c(.055,.075),
+   legend.justification=c(0,0), legend.direction="horizontal", legend.background=element_blank(),
+   legend.key=element_blank(), legend.text=element_text(size=6,colour="#303030"),
+   plot.margin=grid::unit(c(0,0,0,0),"mm"))
+# Reached cities
+
+save_plot(p_map, "EDF6", 180, 84)
+```
+
+```{r sif7}
+# Elasticity sensitivity
+
+p <- panel("gdp","GDP-equivalent gain (% of annual GDP)") + coord_cartesian(ylim=c(0,2))
+q <- panel("time","Months to break even")
+save_plot(p + q + plot_annotation(tag_levels="a"), "SIF7", 178, 73)
+```
+
+## Statistics
+
+```{r report-results}
+knitr::kable(reported, digits=3)
+```

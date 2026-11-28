@@ -1,0 +1,15 @@
+numpy==1.26.4
+pandas==2.2.2
+matplotlib==3.10.7
+pillow==11.2.1
+scipy==1.15.3
+geopandas==1.1.1
+pyogrio==0.11.0
+pyarrow==20.0.0
+scikit-learn==1.6.1
+stepmix==3.0.0
+statsmodels==0.14.4
+tqdm==4.67.1
+ipython==9.6.0
+ipykernel==6.29.5
+nbconvert==7.16.6

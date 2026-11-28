@@ -1,0 +1,9 @@
+Term,Full sample FE,First half FE,Second half FE,SPJ corrected
+"A(i,t-1)",7.601***,7.534***,7.065***,7.904
+,(1.021),(1.260),(1.952),NA
+ADM2 fixed effects,Yes,Yes,Yes,Yes
+Country x year-month fixed effects,Yes,Yes,Yes,Yes
+Country fixed effects,Yes,Yes,Yes,Yes
+Disaster-type fixed effects,Yes,Yes,Yes,Yes
+Full controls,Yes,Yes,Yes,Yes
+Observations,"2,892,696","1,577,247","1,285,289",NA

@@ -1,0 +1,6 @@
+Term,Uncontrolled,No FE + full controls,FE + no controls,FE + core controls,FE + full controls
+"A(i,t-1)",-44.400***,4.276***,7.545***,7.546***,7.601***
+,(1.491),(0.616),(1.025),(1.022),(1.021)
+Fixed effects,No,No,Yes,Yes,Yes
+Controls,No,Full,No,Core,Full
+Observations,"2,894,101","2,894,101","2,892,696","2,892,696","2,892,696"

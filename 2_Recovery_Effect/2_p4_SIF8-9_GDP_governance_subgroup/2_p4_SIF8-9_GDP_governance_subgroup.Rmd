@@ -1,0 +1,135 @@
+---
+title: "Recovery subgroups"
+output: html_document
+---
+
+This script supports Results *Section 2. Intercity aid is associated with improved post-disaster recovery*.
+
+-   **Supplementary Figs. 4, 8 and 9**. Compare recovery estimates by disaster type, GDP and governance.
+-   **Statistics**. Supports subgroup estimates in **paragraph 4** of Section 2.
+
+# Setup
+
+```{r install-packages}
+source("../../shared_code/check_package_versions.R", local = TRUE)
+source("../../shared_code/dml_estimators.R", local = TRUE)
+source("../../shared_code/plot_error_bars.R", local = TRUE)
+source("../../shared_code/plot_fonts.R", local = TRUE)
+source("../../shared_code/plot_theme.R", local = TRUE)
+source("../../shared_code/save_plot.R", local = TRUE)
+source("../../shared_code/significance_stars.R", local = TRUE)
+check_package_versions(c(arrow = "19.0.1.1", data.table = "1.17.8", fixest = "0.13.2", ggplot2 = "4.0.2", knitr = "1.51", patchwork = "1.3.0", ragg = "1.5.0", rmarkdown = "2.30", scales = "1.4.0", systemfonts = "1.3.1", xgboost = "3.2.1.1"))
+```
+
+```{r setup, include=FALSE}
+# Font and graphics
+library(data.table)
+library(ggplot2)
+library(patchwork)
+library(scales)
+knitr::opts_chunk$set(message = FALSE, fig.retina = 1, dev = 'ragg_png')
+plot_family <- manuscript_font()
+
+```
+
+# 1. Data
+
+```{r read-sample}
+panel <- as.data.table(arrow::read_parquet("../../data/monthly_sample.parquet"))
+```
+
+# 2. Estimation
+
+## Model specification
+
+```{r subgroup-spec, eval=FALSE}
+library(fixest)
+library(xgboost)
+three <- c("Low","Middle","High")
+disaster_groups <- c("Earthquake","Storm","Flood")
+disaster_panel <- copy(panel[disaster_type %in% disaster_groups])
+y <- "ry_12"
+sub_fe <- c("city_id","country_month_fe","country_id","disaster_type")
+xvars <- c("sv", "cmpd", "l_gdpT", "l_pop", "l_n", "l_i", "cpi", "ge")
+
+```
+
+## Group cross-fitting
+
+
+```{r subgroup-models, eval=FALSE}
+run_group <- function(data, family, group, keep_disaster = TRUE) {
+  fe <- if (keep_disaster) sub_fe else setdiff(sub_fe, "disaster_type")
+  fit <- run_one_panel_dml_1_2(
+    data = data, y = y, treatment = "aid", x = xvars,
+    fe = fe, cluster = "city_id", panel_id = "city_id",
+    time_id = "time_id", treatment_lag = 1L, x_lags = setNames(1L, y),
+    n_folds = 2L, nrounds = 300L, seed = 888L,
+    keep_predictions = FALSE, verbose = FALSE)$summary
+  fit[, .(family, group, estimate, std_error, conf_low, conf_high, p_value,
+          significance = stars(p_value), n_obs, n_clusters)]
+}
+
+specs <- list(
+  GDP = list(column = "gdp_group", groups = three, keep_disaster = TRUE),
+  GE = list(column = "ge_group", groups = three, keep_disaster = TRUE),
+  CPI = list(column = "cpi_group", groups = three, keep_disaster = TRUE),
+  DisasterType = list(column = "disaster_type",
+    groups = disaster_groups, keep_disaster = FALSE)
+)
+
+fitted_subgroups <- rbindlist(lapply(names(specs), function(family) {
+  s <- specs[[family]]
+  model_panel <- if (family == "DisasterType") disaster_panel else panel
+  rbindlist(lapply(s$groups, function(group)
+    run_group(model_panel[get(s$column) == group], family, group, s$keep_disaster)))
+}))
+```
+
+# 3. Results
+
+```{r load-data}
+# Subgroup effects
+subgroup_results <- as.data.table(arrow::read_parquet("recovery_subgroup_results.parquet"))
+
+
+panel_plot <- function(family_name, title, estimates = subgroup_results) {
+  d <- copy(estimates[family == family_name])
+  d[, group := factor(group, levels = if (family_name == "DisasterType") c("Earthquake","Storm","Flood") else c("Low","Middle","High"))]
+  span <- max(c(d$conf_high, 0)) - min(c(d$conf_low, 0))
+  d[, label_y := conf_high + .10 * span]
+  ggplot(d, aes(group, estimate, colour=group)) +
+    geom_hline(yintercept = 0, linetype = 2, linewidth = 0.35, colour = "grey55") +
+    fixed_errorbar(aes(ymin = conf_low, ymax = conf_high), linewidth = 0.35) +
+    geom_point(size = 1.8) +
+    scale_colour_manual(values=if (family_name=="DisasterType") c("#8B5CF6","#3B82F6","#10B981") else c("#3B82F6","#10B981","#F59E0B")) +
+    geom_text(colour="black", aes(y = label_y, label = sprintf("%.3f%s", estimate, significance)),
+              size = 6 / .pt) +
+    labs(x = NULL, y = NULL, title = title) + theme_paper(plot_family)
+}
+```
+
+## Disaster-type effects
+
+```{r sif4}
+# Disaster types
+save_plot(panel_plot("DisasterType", "Disaster type"), "SIF4", 55, 55)
+```
+
+## GDP groups
+
+```{r sif8}
+# GDP groups
+save_plot(panel_plot("GDP", "GDP"), "SIF8", 55, 55)
+```
+
+## Governance groups
+
+```{r sif9}
+# Governance groups
+both <- subgroup_results[family %in% c("GE", "CPI")]
+limits <- range(c(0, both$conf_low, both$conf_high))
+limits[2] <- limits[2] + 0.20 * diff(limits)
+p <- (panel_plot("GE", "Government effectiveness") + panel_plot("CPI", "CPI")) & coord_cartesian(ylim=limits)
+save_plot(p, "SIF9", 95, 55)
+```

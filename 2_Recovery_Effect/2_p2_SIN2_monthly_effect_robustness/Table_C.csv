@@ -1,0 +1,9 @@
+Term,Main result (TWFE),High-trust sample,Any aid (0/1)
+"A(i,t-1)",7.601***,8.067***,79.324***
+,(1.021),(1.311),(10.810)
+ADM2 fixed effects,Yes,Yes,Yes
+Country x year-month fixed effects,Yes,Yes,Yes
+Country fixed effects,Yes,Yes,Yes
+Disaster-type fixed effects,Yes,Yes,Yes
+Full controls,Yes,Yes,Yes
+Observations,"2,892,696","797,424","2,892,696"

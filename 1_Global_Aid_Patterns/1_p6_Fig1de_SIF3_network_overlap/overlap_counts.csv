@@ -1,0 +1,9 @@
+scope,measure,share
+All flows,Aid + any other network (union),0.422987471
+All flows,Aid + Supply (inclusive),0.418335959
+All flows,Aid + Sister (inclusive),0.024908095
+All flows,Aid + Supply + Sister,0.020256583
+Reciprocal flows,Aid + any other network (union),0.627815352
+Reciprocal flows,Aid + Supply (inclusive),0.617295949
+Reciprocal flows,Aid + Sister (inclusive),0.141283078
+Reciprocal flows,Aid + Supply + Sister,0.130763675

@@ -1,0 +1,11 @@
+Term,"R(i,t-1) only","ΔR(i,t-1) only","R(i,t-1) + ΔR(i,t-1)"
+"R(i,t-1): recovery level",-0.00000193.,,-0.00000218*
+,(0.00000100),,(0.00000100)
+"ΔR(i,t-1): recovery change",,0.00000153,0.00000266.
+,,(0.00000100),(0.00000152)
+ADM2 fixed effects,Yes,Yes,Yes
+Country x year-month fixed effects,Yes,Yes,Yes
+Country fixed effects,Yes,Yes,Yes
+Disaster-type fixed effects,Yes,Yes,Yes
+Full controls,Yes,Yes,Yes
+Observations,"2,847,377","2,847,377","2,847,377"
